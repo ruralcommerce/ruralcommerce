@@ -12,6 +12,16 @@ export function publicActivity(activity: Activity) {
   };
 }
 
+export function publicRosterPerson(participant: ActivityParticipant) {
+  return {
+    id: participant.id,
+    name: participant.name,
+    organization: participant.organization || '',
+    locality: participant.locality || '',
+    state: participant.state,
+  };
+}
+
 export function publicParticipant(participant: ActivityParticipant, includeToken = false) {
   return {
     name: participant.name,
@@ -19,6 +29,8 @@ export function publicParticipant(participant: ActivityParticipant, includeToken
     state: participant.state,
     confirmedAt: participant.confirmedAt || null,
     geoStatus: participant.geoStatus || null,
+    signedAt: participant.signedAt || null,
+    hasSignature: Boolean(participant.signatureFile),
     confirmToken: includeToken ? participant.confirmToken : undefined,
   };
 }

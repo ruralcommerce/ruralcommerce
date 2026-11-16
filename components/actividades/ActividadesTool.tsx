@@ -31,6 +31,13 @@ const STATE_LABEL: Record<ParticipantState, string> = {
   ausente: 'Ausente',
 };
 
+const SOURCE_LABEL: Record<ActivityParticipant['source'], string> = {
+  impulsa: 'Impulsa',
+  convite: 'Convite',
+  manual: 'Manual',
+  walkin: 'Walk-in',
+};
+
 function formatWhen(iso: string) {
   if (!iso) return 'Sin fecha';
   const date = new Date(iso);
@@ -528,7 +535,7 @@ function ActivityDetail({
           <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#52ADAD]">En la sala</p>
           <h3 className="mt-1 text-xl font-bold">QR de validación</h3>
           <p className="mt-2 max-w-lg text-sm leading-6 text-white/80">
-            Muestra este código. La persona escanea, entra con su cuenta Impulsa CR y confirma. Un solo QR para todos.
+            Muestra este código. La persona busca su nombre (o se registra si no está), firma en la pantalla y queda presente. Sin contraseña.
           </p>
           <div className="mt-5 flex flex-col items-center gap-4 sm:flex-row sm:items-start">
             <div className="rounded-2xl bg-white p-3">
@@ -643,6 +650,7 @@ function ActivityDetail({
                                 >
                                   {STATE_LABEL[person.state]}
                                 </Badge>
+                                <Badge tone="slate">{SOURCE_LABEL[person.source] || person.source}</Badge>
                               </div>
                               <p className="truncate text-xs text-[#1E1E1E]/55">
                                 {[sexLabel, person.locality, person.phone].filter(Boolean).join(' · ')}
@@ -661,10 +669,27 @@ function ActivityDetail({
                                   person.companyName,
                                   person.organization,
                                   person.confirmedAt ? formatWhen(person.confirmedAt) : '',
+                                  person.confirmGeo
+                                    ? `${person.confirmGeo.lat.toFixed(5)}, ${person.confirmGeo.lng.toFixed(5)}`
+                                    : '',
+                                  person.geoStatus || '',
                                 ]
                                   .filter(Boolean)
                                   .join(' · ')}
                               </p>
+                              {person.signatureFile ? (
+                                <div className="rounded-lg bg-white p-2">
+                                  <p className="mb-1 text-[10px] font-bold uppercase tracking-wide text-[#071F5E]/45">
+                                    Firma
+                                  </p>
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img
+                                    src={`/api/intranet/actividades/${activity.id}/signature/${person.id}`}
+                                    alt={`Firma de ${person.name}`}
+                                    className="h-16 w-auto max-w-full rounded border border-[#071F5E]/10 bg-white object-contain"
+                                  />
+                                </div>
+                              ) : null}
                               <div className="flex flex-wrap gap-2">
                                 {person.state !== 'presente' && person.state !== 'ausente' ? (
                                   <button
@@ -701,7 +726,7 @@ function ActivityDetail({
                                 ) : null}
                                 {person.phone ? (
                                   <a
-                                    href={`https://wa.me/${(normalizePhone(person.phone) || '').replace(/\D/g, '')}?text=${encodeURIComponent(`Hola ${person.name}, valida tu presencia con el QR de la sala: ${salaUrl}`)}`}
+                                    href={`https://wa.me/${(normalizePhone(person.phone) || '').replace(/\D/g, '')}?text=${encodeURIComponent(`Hola ${person.name}, valida tu presencia (sin contraseña, solo firma) con el QR de la sala: ${salaUrl}`)}`}
                                     target="_blank"
                                     rel="noreferrer"
                                     className="rounded-lg bg-white px-2.5 py-1.5 text-xs font-semibold text-[#071F5E]"
@@ -877,7 +902,7 @@ function ActivityDetail({
             </div>
           ) : (
             <p className="mt-3 text-sm text-[#1E1E1E]/70">
-              Las visitas no usan inscripción abierta. Agrega a la persona en Participantes y valida con el QR.
+              Las visitas no usan inscripción abierta. Agrega gente en Participantes o deja que firmen como walk-in con el QR.
             </p>
           )}
         </div>
@@ -888,7 +913,7 @@ function ActivityDetail({
           <div className="rounded-2xl bg-white p-4 shadow-sm sm:p-5">
             <h3 className="font-bold text-[#071F5E]">Ficha y export</h3>
             <p className="mt-1 text-sm text-[#1E1E1E]/65">
-              {presentes} presentes de {activity.participants.length} en lista
+              {presentes} presentes de {activity.participants.length} en lista · CSV incluye sexo, edad, localidad, GPS y si hay firma
             </p>
             <form
               className="mt-3 space-y-2"

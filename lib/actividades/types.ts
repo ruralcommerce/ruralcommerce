@@ -3,7 +3,7 @@ import type { ProjectSex } from '@/lib/project-sex';
 export type ActivityKind = 'capacitacion' | 'visita';
 export type ActivityStatus = 'abierta' | 'cerrada';
 export type ParticipantState = 'invitado' | 'inscrito' | 'presente' | 'ausente';
-export type ParticipantSource = 'impulsa' | 'convite' | 'manual';
+export type ParticipantSource = 'impulsa' | 'convite' | 'manual' | 'walkin';
 export type GeoStatus = 'ok' | 'sin_gps' | 'lejos';
 
 export type GeoFix = {
@@ -42,6 +42,9 @@ export type ActivityParticipant = {
   confirmDeviceId?: string;
   geoStatus?: GeoStatus;
   sameDevice?: boolean;
+  /** Relative path under data/, e.g. actividades-signatures/{activityId}/{participantId}.png */
+  signatureFile?: string;
+  signedAt?: string;
 };
 
 export type ActivityAudit = {

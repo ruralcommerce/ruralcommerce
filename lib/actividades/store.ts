@@ -1,17 +1,17 @@
 import { randomBytes } from 'crypto';
 import { mkdir, readFile, writeFile } from 'fs/promises';
 import path from 'path';
-import { authenticateCandidate, inscriptionEmail, inscriptionProfile } from '@/lib/project-candidate-auth';
-import { normalizeProjectSex } from '@/lib/project-sex';
 import { classifyGeo, cleanDeviceId } from './geo';
 import {
   parseEnrollmentProfile,
   ProfileError,
   requireEnrollmentProfile,
   requireStaffProfile,
+  requireWalkInProfile,
   type EnrollmentProfile,
   type EnrollmentProfileInput,
 } from './profile';
+import { deleteParticipantSignature, parseSignatureDataUrl, saveParticipantSignature } from './signature';
 import type {
   Activity,
   ActivityActor,
@@ -69,6 +69,7 @@ function documentKey(documentId: string) {
 function normalizeParticipant(person: ActivityParticipant): ActivityParticipant {
   return {
     ...person,
+    source: person.source || 'manual',
     sex: person.sex ?? null,
     age: person.age ?? null,
     locality: person.locality || '',
@@ -76,6 +77,8 @@ function normalizeParticipant(person: ActivityParticipant): ActivityParticipant 
     companyName: person.companyName || '',
     documentId: person.documentId || '',
     email: person.email || '',
+    signatureFile: person.signatureFile || undefined,
+    signedAt: person.signedAt || undefined,
   };
 }
 
@@ -406,12 +409,22 @@ export async function enrollByInvite(
   });
 }
 
-function markPresent(activity: Activity, participant: ActivityParticipant, geo: GeoFix | null, deviceId: string) {
+function markPresent(
+  activity: Activity,
+  participant: ActivityParticipant,
+  geo: GeoFix | null,
+  deviceId: string,
+  signatureFile?: string
+) {
   participant.state = 'presente';
   participant.confirmedAt = now();
   participant.confirmGeo = geo;
   participant.confirmDeviceId = cleanDeviceId(deviceId) || undefined;
   participant.geoStatus = classifyGeo(activity.sessionGeo, geo);
+  if (signatureFile) {
+    participant.signatureFile = signatureFile;
+    participant.signedAt = participant.confirmedAt;
+  }
   audit(activity, participant.name, 'Presencia confirmada', participant.geoStatus);
 }
 
@@ -441,31 +454,38 @@ export async function confirmByToken(
   });
 }
 
-/** Room QR: person signs in with Impulsa CR credentials and confirms presence. */
-export async function checkInWithImpulsa(
-  code: string,
-  email: string,
-  password: string,
-  geo: GeoFix | null,
-  deviceId: string
-): Promise<{ activity: Activity; participant: ActivityParticipant; already: boolean }> {
-  const auth = await authenticateCandidate(email, password);
-  if (!auth.ok) throw new ActividadError(auth.status, auth.message);
+export type RoomCheckInInput = {
+  participantId?: string;
+  person?: EnrollmentProfileInput;
+  signature?: unknown;
+  geo?: GeoFix | null;
+  deviceId?: string;
+};
 
+/** Room QR: pick name from list or walk-in, draw signature — no Impulsa login. */
+export async function checkInWithSignature(
+  code: string,
+  input: RoomCheckInInput
+): Promise<{ activity: Activity; participant: ActivityParticipant; already: boolean }> {
   const inviteCode = clean(code, 16).toUpperCase();
-  const record = auth.record;
-  const profileRaw = inscriptionProfile(record);
-  const recordEmail = inscriptionEmail(record);
-  const profile = parseEnrollmentProfile({
-    name: typeof profileRaw.name === 'string' ? profileRaw.name : '',
-    phone: typeof profileRaw.phone === 'string' ? profileRaw.phone : '',
-    email: recordEmail,
-    organization: typeof profileRaw.organization === 'string' ? profileRaw.organization : '',
-    locality: typeof profileRaw.city === 'string' ? profileRaw.city : '',
-    sex: normalizeProjectSex(profileRaw.sex),
-  });
-  if (profile.name.length < 2) {
-    throw new ActividadError(400, 'Tu perfil de Impulsa CR no tiene nombre. Pide ayuda al equipo.');
+  const participantId = clean(input.participantId, 80);
+  const geo = input.geo || null;
+  const deviceId = cleanDeviceId(input.deviceId);
+
+  let walkIn: EnrollmentProfile | null = null;
+  if (!participantId) {
+    try {
+      walkIn = requireWalkInProfile(input.person || {});
+    } catch (err) {
+      if (err instanceof ProfileError) throw new ActividadError(400, err.message);
+      throw err;
+    }
+  }
+
+  try {
+    parseSignatureDataUrl(input.signature);
+  } catch (err) {
+    throw new ActividadError(400, err instanceof Error ? err.message : 'Firma inválida');
   }
 
   return withLock(async () => {
@@ -476,35 +496,49 @@ export async function checkInWithImpulsa(
       throw new ActividadError(409, 'Esta actividad ya está cerrada');
     }
 
-    const inscriptionId = clean(record.id, 80);
-    let participant =
-      activity.participants.find((person) => person.inscriptionId && person.inscriptionId === inscriptionId) ||
-      activity.participants.find((person) => person.email && person.email.toLowerCase() === recordEmail.toLowerCase()) ||
-      findDuplicate(activity, profile, inscriptionId);
+    let participant: ActivityParticipant | undefined;
 
-    if (!participant) {
-      if (activity.participants.length >= MAX_PEOPLE) {
-        throw new ActividadError(400, 'Esta actividad ya no acepta más personas');
+    if (participantId) {
+      participant = activity.participants.find((person) => person.id === participantId);
+      if (!participant) throw new ActividadError(404, 'No encontramos tu nombre en la lista');
+    } else if (walkIn) {
+      const existing = findDuplicate(activity, walkIn);
+      if (existing) {
+        participant = existing;
+        if (!existing.sex && walkIn.sex) existing.sex = walkIn.sex;
+        if (existing.age == null && walkIn.age != null) existing.age = walkIn.age;
+        if (!existing.locality && walkIn.locality) existing.locality = walkIn.locality;
+        if (!existing.phone && walkIn.phone) existing.phone = walkIn.phone;
+        if (!existing.documentId && walkIn.documentId) existing.documentId = walkIn.documentId;
+        if (!existing.organization && walkIn.organization) existing.organization = walkIn.organization;
+        if (!existing.companyName && walkIn.companyName) existing.companyName = walkIn.companyName;
+        if (!existing.email && walkIn.email) existing.email = walkIn.email;
+      } else {
+        if (activity.participants.length >= MAX_PEOPLE) {
+          throw new ActividadError(400, 'Esta actividad ya no acepta más personas');
+        }
+        participant = newParticipant('walkin', walkIn, 'inscrito');
+        activity.participants.push(participant);
+        audit(activity, participant.name, 'Entró por QR / walk-in', walkIn.locality);
       }
-      participant = newParticipant('impulsa', profile, 'invitado', inscriptionId || undefined);
-      activity.participants.push(participant);
-      audit(activity, participant.name, 'Entró por QR / Impulsa CR', recordEmail);
     }
 
-    if (participant.state === 'presente') {
+    if (!participant) throw new ActividadError(400, 'Indica tu nombre en la lista o regístrate');
+
+    if (participant.state === 'presente' && participant.signatureFile) {
       touch(activity);
       await writeAll(all);
       return { activity, participant, already: true };
     }
 
-    if (!participant.inscriptionId && inscriptionId) participant.inscriptionId = inscriptionId;
-    if (!participant.email && recordEmail) participant.email = recordEmail;
-    if (!participant.sex && profile.sex) participant.sex = profile.sex;
-    if (!participant.locality && profile.locality) participant.locality = profile.locality;
-    if (!participant.organization && profile.organization) participant.organization = profile.organization;
-    if (!participant.phone && profile.phone) participant.phone = profile.phone;
+    let signatureFile: string;
+    try {
+      signatureFile = await saveParticipantSignature(activity.id, participant.id, input.signature);
+    } catch (err) {
+      throw new ActividadError(400, err instanceof Error ? err.message : 'No se pudo guardar la firma');
+    }
 
-    markPresent(activity, participant, geo, deviceId);
+    markPresent(activity, participant, geo, deviceId, signatureFile);
     touch(activity);
     await writeAll(all);
     return { activity, participant, already: false };
@@ -610,6 +644,9 @@ export async function markParticipant(
     person.confirmDeviceId = undefined;
     person.geoStatus = undefined;
     person.sameDevice = false;
+    person.signatureFile = undefined;
+    person.signedAt = undefined;
+    void deleteParticipantSignature(activity.id, person.id);
     audit(activity, actor, 'Presencia anulada', `${person.name}: ${motive}`);
   });
 }
@@ -617,10 +654,22 @@ export async function markParticipant(
 export async function setActivityStatus(id: string, status: ActivityStatus, actor: ActivityActor): Promise<Activity> {
   return mutate(id, (activity) => {
     if (status === 'cerrada') {
+      let markedAbsent = 0;
+      for (const person of activity.participants) {
+        if (person.state === 'invitado' || person.state === 'inscrito') {
+          person.state = 'ausente';
+          markedAbsent += 1;
+        }
+      }
       activity.status = 'cerrada';
       activity.closedAt = now();
       activity.closedBy = actor;
-      audit(activity, `${actor.name} (${actor.email})`, 'Actividad cerrada');
+      audit(
+        activity,
+        `${actor.name} (${actor.email})`,
+        'Actividad cerrada',
+        markedAbsent > 0 ? `${markedAbsent} sin firma → ausente` : undefined
+      );
       return;
     }
     activity.status = 'abierta';
@@ -677,6 +726,8 @@ export function activitiesToCsv(activities: Activity[]) {
     'origen',
     'estado_persona',
     'confirmado_en',
+    'firmado_en',
+    'firma',
     'lat',
     'lng',
     'precision_m',
@@ -713,6 +764,8 @@ export function activitiesToCsv(activities: Activity[]) {
         person?.source || '',
         person?.state || '',
         person?.confirmedAt || '',
+        person?.signedAt || '',
+        person?.signatureFile ? 'si' : '',
         person?.confirmGeo?.lat ?? '',
         person?.confirmGeo?.lng ?? '',
         person?.confirmGeo?.accuracy ?? '',

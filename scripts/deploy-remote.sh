@@ -63,6 +63,7 @@ backup_path "data/marca-contracts.json"
 backup_path "data/marca-catalog.json"
 backup_path "data/intranet-users.json"
 backup_path "data/actividades.json"
+backup_path "data/actividades-signatures"
 backup_path "data/project-participant-invites.json"
 
 # Production secrets (gitignored)
@@ -222,6 +223,8 @@ if [ -f "$BACKUP/data/actividades.json" ]; then
   cp -a "$BACKUP/data/actividades.json" "$ROOT/data/actividades.json"
   log "restored: data/actividades.json"
 fi
+
+merge_dir_from_backup "data/actividades-signatures" "full"
 
 if [ -f "$BACKUP/data/project-participant-invites.json" ]; then
   mkdir -p "$ROOT/data"

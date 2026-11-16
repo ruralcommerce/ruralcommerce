@@ -98,6 +98,20 @@ export function requireStaffProfile(input: EnrollmentProfileInput): EnrollmentPr
   return profile;
 }
 
+/** Walk-in on room check-in day: name + demographics for funder indicators. */
+export function requireWalkInProfile(input: EnrollmentProfileInput): EnrollmentProfile {
+  const profile = parseEnrollmentProfile(input);
+  if (profile.name.length < 2) throw new ProfileError('Escribe tu nombre completo');
+  if (!profile.sex) throw new ProfileError('Indica el sexo / género');
+  if (profile.age == null) throw new ProfileError('Indica tu edad (número entre 10 y 120)');
+  if (profile.locality.length < 2) throw new ProfileError('Indica tu localidad o cantón');
+  if (profile.email && !isEmail(profile.email)) throw new ProfileError('Correo inválido');
+  if (input.age != null && String(input.age).trim() !== '' && profile.age == null) {
+    throw new ProfileError('Edad inválida');
+  }
+  return profile;
+}
+
 export function applyProfile(person: ActivityParticipant, profile: EnrollmentProfile) {
   person.name = profile.name;
   person.phone = profile.phone;
