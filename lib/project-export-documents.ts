@@ -543,6 +543,196 @@ export function buildDiagnosisCsv(options: {
   return `\uFEFF${[header, ...lines].join('\n')}`;
 }
 
+export type ActivityAttendanceExportRow = {
+  name: string;
+  documentId: string;
+  sex: string;
+  age: string;
+  locality: string;
+  organization: string;
+  phone: string;
+  email: string;
+  source: string;
+  state: string;
+  confirmedAt: string;
+  signedAt: string;
+  signature: string;
+  lat: string;
+  lng: string;
+  geo: string;
+  sameDevice: string;
+};
+
+export function buildActivityAttendanceExcelHtml(options: {
+  locale: ExportLocale;
+  title: string;
+  subtitle: string;
+  metaLines: string[];
+  rows: ActivityAttendanceExportRow[];
+}) {
+  const labels =
+    options.locale === 'pt-BR'
+      ? {
+          name: 'Nome',
+          document: 'Documento',
+          sex: 'Sexo',
+          age: 'Idade',
+          locality: 'Localidade',
+          organization: 'Organização',
+          phone: 'Telefone',
+          email: 'E-mail',
+          source: 'Origem',
+          state: 'Estado',
+          confirmedAt: 'Confirmado em',
+          signedAt: 'Assinado em',
+          signature: 'Assinatura',
+          lat: 'Lat',
+          lng: 'Lng',
+          geo: 'GPS',
+          sameDevice: 'Mesmo celular',
+        }
+      : options.locale === 'en'
+        ? {
+            name: 'Name',
+            document: 'Document',
+            sex: 'Sex',
+            age: 'Age',
+            locality: 'Locality',
+            organization: 'Organization',
+            phone: 'Phone',
+            email: 'Email',
+            source: 'Source',
+            state: 'Status',
+            confirmedAt: 'Confirmed at',
+            signedAt: 'Signed at',
+            signature: 'Signature',
+            lat: 'Lat',
+            lng: 'Lng',
+            geo: 'GPS',
+            sameDevice: 'Same phone',
+          }
+        : {
+            name: 'Nombre',
+            document: 'Documento',
+            sex: 'Sexo',
+            age: 'Edad',
+            locality: 'Localidad',
+            organization: 'Organización',
+            phone: 'Teléfono',
+            email: 'Correo',
+            source: 'Origen',
+            state: 'Estado',
+            confirmedAt: 'Confirmado el',
+            signedAt: 'Firmado el',
+            signature: 'Firma',
+            lat: 'Lat',
+            lng: 'Lng',
+            geo: 'GPS',
+            sameDevice: 'Mismo celular',
+          };
+
+  const headerCells = Object.values(labels)
+    .map(
+      (label) =>
+        `<th style="background:#effafa;border:1px solid #d9e3ec;padding:8px;text-align:left;color:#061f5b;">${escapeHtml(label)}</th>`
+    )
+    .join('');
+
+  const body = options.rows
+    .map(
+      (row) => `<tr>
+      <td style="border:1px solid #d9e3ec;padding:8px;">${escapeHtml(row.name)}</td>
+      <td style="border:1px solid #d9e3ec;padding:8px;">${escapeHtml(row.documentId)}</td>
+      <td style="border:1px solid #d9e3ec;padding:8px;">${escapeHtml(row.sex)}</td>
+      <td style="border:1px solid #d9e3ec;padding:8px;">${escapeHtml(row.age)}</td>
+      <td style="border:1px solid #d9e3ec;padding:8px;">${escapeHtml(row.locality)}</td>
+      <td style="border:1px solid #d9e3ec;padding:8px;">${escapeHtml(row.organization)}</td>
+      <td style="border:1px solid #d9e3ec;padding:8px;">${escapeHtml(row.phone)}</td>
+      <td style="border:1px solid #d9e3ec;padding:8px;">${escapeHtml(row.email)}</td>
+      <td style="border:1px solid #d9e3ec;padding:8px;">${escapeHtml(row.source)}</td>
+      <td style="border:1px solid #d9e3ec;padding:8px;">${escapeHtml(row.state)}</td>
+      <td style="border:1px solid #d9e3ec;padding:8px;">${escapeHtml(row.confirmedAt)}</td>
+      <td style="border:1px solid #d9e3ec;padding:8px;">${escapeHtml(row.signedAt)}</td>
+      <td style="border:1px solid #d9e3ec;padding:8px;">${escapeHtml(row.signature)}</td>
+      <td style="border:1px solid #d9e3ec;padding:8px;">${escapeHtml(row.lat)}</td>
+      <td style="border:1px solid #d9e3ec;padding:8px;">${escapeHtml(row.lng)}</td>
+      <td style="border:1px solid #d9e3ec;padding:8px;">${escapeHtml(row.geo)}</td>
+      <td style="border:1px solid #d9e3ec;padding:8px;">${escapeHtml(row.sameDevice)}</td>
+    </tr>`
+    )
+    .join('');
+
+  const meta = options.metaLines
+    .map(
+      (line) =>
+        `<p style="font-family:Arial,sans-serif;color:#4b5563;margin:0 0 6px;">${escapeHtml(line)}</p>`
+    )
+    .join('');
+
+  return `<!DOCTYPE html>
+<html>
+<head><meta charset="UTF-8" /></head>
+<body>
+  <div style="background:#061f5b;padding:24px 28px;color:#ffffff;font-family:Arial,sans-serif;">
+    <p style="margin:0 0 8px;font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#23b8b5;">Documento oficial · Impulsa Mipymes</p>
+    <h2 style="margin:0;color:#ffffff;font-size:24px;">${escapeHtml(options.title)}</h2>
+    <p style="margin:10px 0 0;color:#ffffff;">${escapeHtml(options.subtitle)}</p>
+    <p style="margin:8px 0 0;color:#23b8b5;font-weight:700;">${escapeHtml(PROJECT_NAME)} · ${escapeHtml(PROJECT_EXECUTOR)}</p>
+  </div>
+  <div style="padding:18px 8px 8px;font-family:Arial,sans-serif;">
+    ${meta}
+    <p style="color:#4b5563;">Total: ${options.rows.length}</p>
+    <table>
+      <thead><tr>${headerCells}</tr></thead>
+      <tbody>${body}</tbody>
+    </table>
+  </div>
+</body>
+</html>`;
+}
+
+export function buildActivityAttendancePrintHtml(options: {
+  locale: ExportLocale;
+  title: string;
+  subtitle: string;
+  metaLines: string[];
+  rows: ActivityAttendanceExportRow[];
+}) {
+  const labels =
+    options.locale === 'en'
+      ? ['Name', 'Document', 'Sex', 'Age', 'Locality', 'Organization', 'Phone', 'Email', 'Status', 'Signed', 'GPS']
+      : options.locale === 'pt-BR'
+        ? ['Nome', 'Documento', 'Sexo', 'Idade', 'Localidade', 'Organização', 'Telefone', 'E-mail', 'Estado', 'Assinatura', 'GPS']
+        : ['Nombre', 'Documento', 'Sexo', 'Edad', 'Localidad', 'Organización', 'Teléfono', 'Correo', 'Estado', 'Firma', 'GPS'];
+
+  const header = labels.map((label) => `<th>${escapeHtml(label)}</th>`).join('');
+  const body = options.rows
+    .map(
+      (row) => `<tr>
+      <td>${escapeHtml(row.name)}</td>
+      <td>${escapeHtml(row.documentId)}</td>
+      <td>${escapeHtml(row.sex)}</td>
+      <td>${escapeHtml(row.age)}</td>
+      <td>${escapeHtml(row.locality)}</td>
+      <td>${escapeHtml(row.organization)}</td>
+      <td>${escapeHtml(row.phone)}</td>
+      <td>${escapeHtml(row.email)}</td>
+      <td>${escapeHtml(row.state)}</td>
+      <td>${escapeHtml(row.signature)}</td>
+      <td>${escapeHtml(row.geo)}</td>
+    </tr>`
+    )
+    .join('');
+
+  return brandedShell({
+    locale: options.locale,
+    title: options.title,
+    subtitle: options.subtitle,
+    metaLines: [...options.metaLines, `Total: ${options.rows.length}`],
+    bodyHtml: `<table class="data"><thead><tr>${header}</tr></thead><tbody>${body}</tbody></table>`,
+  });
+}
+
 export function openPrintDocument(html: string, title: string) {
   if (typeof window === 'undefined') return;
   const popup = window.open('', '_blank', 'width=1100,height=800');

@@ -13,6 +13,14 @@ import type {
 } from '@/lib/actividades/types';
 import { getProjectSexLabel } from '@/lib/project-sex';
 import { normalizePhone } from '@/lib/project-phone';
+import {
+  buildActivityAttendanceExcelHtml,
+  buildActivityAttendancePrintHtml,
+  openPrintDocument,
+  triggerBrowserDownload,
+  type ActivityAttendanceExportRow,
+} from '@/lib/project-export-documents';
+import { PROJECT_NAME } from '@/lib/project-brand';
 import { captureGeo, readDeviceId } from './geo-client';
 import { RoomQr } from './RoomQr';
 
@@ -367,6 +375,76 @@ function ActivityDetail({
   const inviteUrl = `${origin()}/${locale}/actividad/${activity.inviteCode}`;
   const presentes = activity.participants.filter((p) => p.state === 'presente').length;
   const pendientes = activity.participants.filter((p) => p.state === 'inscrito' || p.state === 'invitado').length;
+  const exportLocale = locale === 'pt-BR' || locale === 'en' ? locale : 'es';
+
+  const attendanceRows = (onlyPresent = true): ActivityAttendanceExportRow[] => {
+    const list = onlyPresent
+      ? activity.participants.filter((person) => person.state === 'presente')
+      : activity.participants;
+    return list.map((person) => ({
+      name: person.name || '',
+      documentId: person.documentId || '',
+      sex: person.sex ? getProjectSexLabel(person.sex, exportLocale) : '',
+      age: person.age != null ? String(person.age) : '',
+      locality: person.locality || '',
+      organization: person.organization || person.companyName || '',
+      phone: person.phone || '',
+      email: person.email || '',
+      source: SOURCE_LABEL[person.source] || person.source,
+      state: STATE_LABEL[person.state] || person.state,
+      confirmedAt: person.confirmedAt ? formatWhen(person.confirmedAt) : '',
+      signedAt: person.signedAt ? formatWhen(person.signedAt) : '',
+      signature: person.signatureFile ? 'Sí' : '',
+      lat: person.confirmGeo?.lat != null ? String(person.confirmGeo.lat) : '',
+      lng: person.confirmGeo?.lng != null ? String(person.confirmGeo.lng) : '',
+      geo:
+        person.geoStatus === 'ok'
+          ? 'OK'
+          : person.geoStatus === 'lejos'
+            ? 'Lejos'
+            : person.geoStatus === 'sin_gps'
+              ? 'Sin GPS'
+              : '',
+      sameDevice: person.sameDevice ? 'Sí' : '',
+    }));
+  };
+
+  const downloadAttendanceExcel = (onlyPresent = true) => {
+    const rows = attendanceRows(onlyPresent);
+    const stamp = new Date().toISOString().slice(0, 10);
+    triggerBrowserDownload(
+      buildActivityAttendanceExcelHtml({
+        locale: exportLocale,
+        title: onlyPresent ? 'Lista de presentes' : 'Lista completa de participantes',
+        subtitle: activity.title,
+        metaLines: [
+          `${activity.projectLabel || PROJECT_NAME} · ${formatWhen(activity.startsAt)}`,
+          activity.place ? `Lugar: ${activity.place}` : 'Lugar: por confirmar',
+          `Generado: ${formatWhen(new Date().toISOString())}`,
+        ],
+        rows,
+      }),
+      `actividad-${activity.id}-${onlyPresent ? 'presentes' : 'lista'}-${stamp}.xls`,
+      'application/vnd.ms-excel'
+    );
+  };
+
+  const printAttendance = (onlyPresent = true) => {
+    const rows = attendanceRows(onlyPresent);
+    openPrintDocument(
+      buildActivityAttendancePrintHtml({
+        locale: exportLocale,
+        title: onlyPresent ? 'Lista de presentes' : 'Lista completa de participantes',
+        subtitle: activity.title,
+        metaLines: [
+          `${activity.projectLabel || PROJECT_NAME} · ${formatWhen(activity.startsAt)}`,
+          activity.place ? `Lugar: ${activity.place}` : 'Lugar: por confirmar',
+        ],
+        rows,
+      }),
+      `actividad-${activity.id}`
+    );
+  };
   const warnings = {
     sameDevice: activity.participants.some((person) => person.state === 'presente' && person.sameDevice),
     lejos: activity.participants.filter((person) => person.geoStatus === 'lejos').length,
@@ -911,10 +989,43 @@ function ActivityDetail({
       {tab === 'reporte' ? (
         <div className="space-y-3">
           <div className="rounded-2xl bg-white p-4 shadow-sm sm:p-5">
-            <h3 className="font-bold text-[#071F5E]">Ficha y export</h3>
+            <h3 className="font-bold text-[#071F5E]">Descargar lista</h3>
             <p className="mt-1 text-sm text-[#1E1E1E]/65">
-              {presentes} presentes de {activity.participants.length} en lista · CSV incluye sexo, edad, localidad, GPS y si hay firma
+              {presentes} presentes de {activity.participants.length} en lista · Excel con identidad visual Impulsa / Rural Commerce
             </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => downloadAttendanceExcel(true)}
+                className="rounded-lg bg-[#009179] px-3 py-2 text-xs font-semibold text-white"
+              >
+                Excel presentes
+              </button>
+              <button
+                type="button"
+                onClick={() => downloadAttendanceExcel(false)}
+                className="rounded-lg border border-[#071F5E]/15 px-3 py-2 text-xs font-semibold text-[#071F5E]"
+              >
+                Excel lista completa
+              </button>
+              <button
+                type="button"
+                onClick={() => printAttendance(true)}
+                className="rounded-lg border border-[#071F5E]/15 px-3 py-2 text-xs font-semibold text-[#071F5E]"
+              >
+                Imprimir / PDF
+              </button>
+              <button
+                type="button"
+                onClick={() => void downloadCsv(activity.id)}
+                className="rounded-lg border border-[#071F5E]/15 px-3 py-2 text-xs font-semibold text-[#071F5E]"
+              >
+                CSV técnico
+              </button>
+            </div>
+          </div>
+          <div className="rounded-2xl bg-white p-4 shadow-sm sm:p-5">
+            <h3 className="font-bold text-[#071F5E]">Ficha de la actividad</h3>
             <form
               className="mt-3 space-y-2"
               onSubmit={(event) => {
@@ -930,14 +1041,9 @@ function ActivityDetail({
               <input className={fieldClass} placeholder="Lugar" value={draft.place} onChange={(e) => setDraft((d) => ({ ...d, place: e.target.value }))} />
               <textarea className={`${fieldClass} min-h-24 py-2`} placeholder="Notas del técnico" value={draft.notes} onChange={(e) => setDraft((d) => ({ ...d, notes: e.target.value }))} />
               <textarea className={`${fieldClass} min-h-20 py-2`} placeholder="Enlaces Drive (uno por línea)" value={draft.photoLinks} onChange={(e) => setDraft((d) => ({ ...d, photoLinks: e.target.value }))} />
-              <div className="flex flex-wrap gap-2">
-                <button type="submit" disabled={busy} className="rounded-lg bg-[#009179] px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
-                  Guardar ficha
-                </button>
-                <button type="button" onClick={() => void downloadCsv(activity.id)} className="rounded-lg border border-[#071F5E]/15 px-3 py-2 text-xs font-semibold text-[#071F5E]">
-                  Exportar CSV
-                </button>
-              </div>
+              <button type="submit" disabled={busy} className="rounded-lg bg-[#009179] px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
+                Guardar ficha
+              </button>
             </form>
           </div>
           <div className="rounded-2xl bg-white p-4 shadow-sm sm:p-5">
